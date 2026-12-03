@@ -1,5 +1,6 @@
 {
   "version": 2,
+  "buildCommand": "if [ \"$VERCEL_ENV\" = \"production\" ]; then npm run db:migrate; else echo 'Skipping production database migration for preview deployment'; fi && npm run build",
   "builds": [
     {
       "src": "src/index.ts",

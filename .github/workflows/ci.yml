@@ -27,6 +27,10 @@ jobs:
     env:
       DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/vaultledger_ci
       NODE_ENV: test
+      JWT_ACCESS_SECRET: ci
+      JWT_REFRESH_SECRET: ci
+      AES_ENCRYPTION_KEY: ci
+      CORS_ORIGIN: http://localhost:3000
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

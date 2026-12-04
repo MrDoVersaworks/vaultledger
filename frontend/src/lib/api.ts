@@ -33,27 +33,36 @@ interface RequestOptions {
   requiresAuth?: boolean;
 }
 
-async function refreshToken(): Promise<string> {
-  const response = await fetch(`${API_BASE_URL}/api/auth/refresh`, {
-    method: 'POST',
-    credentials: 'include',
-  });
+let refreshPromise: Promise<string> | null = null;
 
-  if (!response.ok) {
-    clearAccessToken();
-    throw new Error('Session expired. Please log in again.');
+export function refreshAccessToken(): Promise<string> {
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      const response = await fetch(`${API_BASE_URL}/api/auth/refresh`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      const data = await response.json().catch(() => null) as ApiResponse<{ accessToken: string }> | null;
+
+      if (!response.ok || !data || !data.success) {
+        const code = data && !data.success ? data.error.code : 'ERR_HTTP_REQUEST_FAILED';
+        const message = data && !data.success
+          ? data.error.message
+          : 'The server could not restore your session. Please try again.';
+        if (response.status === 401 || code === 'ERR_AUTH_REFRESH_FAILED') {
+          clearAccessToken();
+        }
+        throw new Error(message);
+      }
+
+      const newToken = data.data.accessToken;
+      setAccessToken(newToken);
+      return newToken;
+    })().finally(() => {
+      refreshPromise = null;
+    });
   }
-
-  const data = await response.json() as ApiResponse<{ accessToken: string }>;
-
-  if (!data.success) {
-    clearAccessToken();
-    throw new Error('Session expired. Please log in again.');
-  }
-
-  const newToken = data.data.accessToken;
-  setAccessToken(newToken);
-  return newToken;
+  return refreshPromise;
 }
 
 export async function apiRequest<T>(options: RequestOptions): Promise<T> {
@@ -81,22 +90,17 @@ export async function apiRequest<T>(options: RequestOptions): Promise<T> {
     credentials: 'include',
   });
 
-  // If unauthorized (401) and we were authenticated, attempt silent token refresh
+  // If unauthorized, share a single refresh request across bootstrap and API callers.
   if (response.status === 401 && requiresAuth && accessToken) {
-    try {
-      const newToken = await refreshToken();
-      headers['Authorization'] = `Bearer ${newToken}`;
+    const newToken = await refreshAccessToken();
+    headers['Authorization'] = `Bearer ${newToken}`;
 
-      response = await fetch(`${API_BASE_URL}${path}`, {
-        method,
-        headers,
-        body: fetchBody,
-        credentials: 'include',
-      });
-    } catch {
-      clearAccessToken();
-      throw new Error('Session expired. Please log in again.');
-    }
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers,
+      body: fetchBody,
+      credentials: 'include',
+    });
   }
 
   const data = await response.json();

@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
-import { apiRequest, setAccessToken, clearAccessToken } from '@/lib/api';
+import { apiRequest, setAccessToken, clearAccessToken, refreshAccessToken } from '@/lib/api';
 import type { AuthUser, ApiResponse, LoginResponse, RegisterResponse } from '@/types/index';
 
 interface AuthContextValue {
@@ -19,42 +19,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Attempt to restore session via refresh token on mount
+  // Bootstrap and API 401 recovery share the same in-flight refresh request.
   useEffect(() => {
-    async function restoreSession() {
-      try {
-        const data = await apiRequest<ApiResponse<{ accessToken: string }>>({
-          method: 'POST',
-          path: '/api/auth/refresh',
-          requiresAuth: false,
-        });
-
-        if (data.success) {
-          setAccessToken(data.data.accessToken);
-
-          // Decode user info from JWT payload
-          const payload = JSON.parse(atob(data.data.accessToken.split('.')[1]));
-
-          if (!payload.userId || !payload.email || !payload.name) {
-            throw new Error('[ERR_AUTH_INVALID_TOKEN] JWT payload missing required fields.');
-          }
-
+    let active = true;
+    refreshAccessToken()
+      .then((token) => {
+        const payload = JSON.parse(atob(token.split('.')[1]));
+        if (!payload.userId || !payload.email || !payload.name) {
+          throw new Error('[ERR_AUTH_INVALID_TOKEN] JWT payload missing required fields.');
+        }
+        if (active) {
           setUser({
             id: payload.userId,
             email: payload.email,
             name: payload.name,
-            businessName: payload.businessName || null
+            businessName: payload.businessName || null,
           });
         }
-      } catch {
-        // No valid session — user remains unauthenticated
-        clearAccessToken();
-      } finally {
-        setIsLoading(false);
-      }
-    }
+      })
+      .catch(() => {
+        // Explicit invalid/expired refresh responses clear the token in the API
+        // helper. Network and server errors leave the refresh cookie available
+        // for a later retry.
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
 
-    restoreSession();
+    return () => { active = false; };
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
@@ -85,7 +77,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error(data.error.message);
     }
 
-    // Auto-login after registration
     await login(email, password);
   }, [login]);
 

@@ -1,12 +1,5 @@
-// ============================================================
-// API BASE URL
-// ============================================================
-const API_URL = process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, '');
-
-// Dynamically resolve API URL for local network access (e.g. from mobile)
-export const API_BASE_URL = typeof window !== 'undefined' 
-  ? API_URL?.replace('localhost', window.location.hostname) || `http://${window.location.hostname}:5002`
-  : API_URL || 'http://localhost:5002';
+// Browser API requests use the Next.js same-origin /api rewrite.
+export const API_BASE_URL = '';
 
 // ============================================================
 // AUTHKEYS
